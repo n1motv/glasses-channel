@@ -36,6 +36,9 @@ final class Assistant: ObservableObject {
     private var permissionTries = 0
     private var audioRelease: Task<Void, Never>?
     private var speechTurn = 0
+    private var lastSaid = ""
+    private var lastSpokeAt = Date.distantPast
+    private var turnTimeout: Task<Void, Never>?
     /// Questions asked through Siri, waiting for their reply (Siri says it, not the app).
     private var siriWaiters: [String: CheckedContinuation<String?, Never>] = [:]
     private var photoWaiter: CheckedContinuation<Data?, Never>?
@@ -78,8 +81,59 @@ final class Assistant: ObservableObject {
 
         channel.onMessage = { [weak self] message in self?.handle(message) }
         listener.onPartial = { [weak self] text in self?.partial = text }
+        glasses.onHeard = { [weak self] text, finished in self?.heardByGlasses(text, finished: finished) }
         connect()
         applySource()
+        if settings.handsFree { glasses.startHearing() }
+    }
+
+    // MARK: Hands-free ("Claude, …")
+
+    /// The switch in Settings.
+    func applyHandsFree() {
+        Task {
+            if settings.handsFree {
+                guard await glasses.allowMicrophone() else {
+                    settings.handsFree = false
+                    banner = "Micro des lunettes refusé dans Meta AI."
+                    return
+                }
+                glasses.startHearing()
+            } else {
+                glasses.stopHearing()
+                AudioSession.letGoOfBackground()
+                try? await Task.sleep(nanoseconds: 2_000_000_000) // let the glasses close the session
+                if !settings.handsFree { applySource() }
+            }
+        }
+    }
+
+    private func heardByGlasses(_ text: String, finished: Bool) {
+        // The glasses' microphone also hears their own speakers.
+        if phase == .speaking { return }
+        if Date().timeIntervalSince(lastSpokeAt) < 4, WakeWord.isEcho(text, of: lastSaid) { return }
+
+        if phase == .listening, !listener.isListening {
+            guard finished else {
+                partial = text
+                waitForTurn()
+                return
+            }
+            let words = WakeWord.question(in: text) ?? text
+            if words.isEmpty { waitForTurn() } else { heard(words) }
+        } else if finished, phase == .idle || phase == .waiting, let question = WakeWord.question(in: text) {
+            if question.isEmpty { startListening() } else { heard(question) }
+        }
+    }
+
+    /// The user's turn to talk, without "Claude": give up after a silence.
+    private func waitForTurn() {
+        turnTimeout?.cancel()
+        turnTimeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard let self, !Task.isCancelled, self.phase == .listening, !self.listener.isListening else { return }
+            self.heard("")
+        }
     }
 
     // MARK: Connection
@@ -136,13 +190,20 @@ final class Assistant: ObservableObject {
             phase = .idle
             startListening()
         case .listening:
-            listener.stop(deliver: true)
+            if listener.isListening { listener.stop(deliver: true) } else { heard(partial) }
         default:
             startListening()
         }
     }
 
     private func startListening() {
+        if settings.handsFree, glasses.isHearing {
+            partial = ""
+            phase = .listening
+            AudioSession.chime()
+            waitForTurn()
+            return
+        }
         Task {
             guard await SpeechListener.requestPermissions() else {
                 banner = ListenError.notAllowed.localizedDescription
@@ -162,6 +223,7 @@ final class Assistant: ObservableObject {
     }
 
     private func heard(_ text: String) {
+        turnTimeout?.cancel()
         partial = ""
         phase = .idle
         if let request = pendingPermission {
@@ -175,10 +237,11 @@ final class Assistant: ObservableObject {
 
     private func ask(_ text: String) async {
         phase = .sending
+        if settings.handsFree { AudioSession.chime() }
         let id = "q\(Int(Date().timeIntervalSince1970 * 1000))"
         var photo: Data?
         var device = "glasses"
-        if settings.sendPhoto {
+        if wantsPhoto(text) {
             switch settings.source {
             case .glasses: photo = await glasses.photoForQuestion()
             case .phone:
@@ -189,6 +252,7 @@ final class Assistant: ObservableObject {
         }
         lastPhoto = photo.flatMap { UIImage(data: $0) }
         lines.append(Line(fromClaude: false, text: photo == nil ? text : "\(text) 📷"))
+        _ = await connectedSoon()
         do {
             try await channel.send(OutgoingAsk(id: id, text: text, image: photo?.base64EncodedString(), device: device))
             phase = .waiting
@@ -196,6 +260,10 @@ final class Assistant: ObservableObject {
             phase = .idle
             say("Je ne suis pas connecté à ton ordinateur.")
         }
+    }
+
+    private func wantsPhoto(_ question: String) -> Bool {
+        settings.sendPhoto && (!settings.handsFree || WakeWord.wantsPhoto(question))
     }
 
     private func handle(_ m: ServerMessage) {
@@ -275,12 +343,13 @@ final class Assistant: ObservableObject {
     // MARK: Speaking
 
     private func say(_ text: String, listenAfter: Bool = false) {
-        if listener.isListening {
+        if phase == .listening {
             // Do not talk over the user; speak once they are done.
             toSpeak.append(text)
             return
         }
         phase = .speaking
+        lastSaid = text
         speechTurn += 1
         let turn = speechTurn
         Task {
@@ -289,6 +358,7 @@ final class Assistant: ObservableObject {
             guard turn == speechTurn, phase == .speaking else { return }
             speaker.say(text, language: settings.language, voiceID: settings.voiceID) { [weak self] in
                 guard let self else { return }
+                self.lastSpokeAt = Date()
                 self.phase = .idle
                 if !self.toSpeak.isEmpty {
                     self.speakQueued()
@@ -327,7 +397,7 @@ final class Assistant: ObservableObject {
         // "s" tells Claude (see server instructions) to answer in one go, without an interim reply.
         let id = "s\(Int(Date().timeIntervalSince1970 * 1000))"
         var photo: Data?
-        if settings.sendPhoto, settings.source == .glasses,
+        if wantsPhoto(text), settings.source == .glasses,
            glasses.registration == .registered, glasses.cameraGranted {
             photo = await glassesPhoto(within: 6)
         }

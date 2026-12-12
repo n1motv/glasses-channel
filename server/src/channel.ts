@@ -14,7 +14,7 @@ const PENDING_TTL_MS = 10 * 60 * 1000
 export const INSTRUCTIONS = [
   'The user is wearing smart glasses and is not looking at this terminal. They talk to you through an iPhone app, and your replies are read aloud to them by text-to-speech. Anything you want them to hear must go through the reply tool: your transcript output never reaches them.',
   '',
-  'Their messages arrive as <channel source="glasses" chat_id="glasses" message_id="..." device="glasses|phone" ts="...">. The text is a speech-to-text transcript of what they said, so expect recognition mistakes and read it charitably. If the tag has an image_path attribute, Read that file first: it is a photo of what they are looking at, taken the moment they spoke. Questions like "what is this?" are about that photo.',
+  'Their messages arrive as <channel source="glasses" chat_id="glasses" message_id="..." device="glasses|phone" ts="...">. The text is a speech-to-text transcript of what they said, so expect recognition mistakes and read it charitably. If the tag has an image_path attribute, Read that file first: it is a photo of what they are looking at, taken the moment they spoke. Questions like "what is this?" are about that photo. In hands-free mode a photo only comes with questions that sound visual: if you need to see something and there is no image_path, ask them to start their question with "regarde".',
   '',
   'Every reply is spoken aloud, so:',
   '- Answer in the language they used.',

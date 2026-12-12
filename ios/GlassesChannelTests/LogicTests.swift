@@ -1,3 +1,4 @@
+import AVFoundation
 @testable import GlassesChannel
 import XCTest
 
@@ -14,6 +15,38 @@ final class LogicTests: XCTestCase {
         XCTAssertNil(Assistant.yesOrNo("peut-être"))
         XCTAssertNil(Assistant.yesOrNo(""))
         XCTAssertNil(Assistant.yesOrNo("ouin")) // a word containing "oui" is not "oui"
+    }
+
+    func testWakeWordFindsWhatIsForClaude() {
+        XCTAssertEqual(WakeWord.question(in: "Claude, quelle heure est-il ?"), "quelle heure est-il ?")
+        XCTAssertEqual(WakeWord.question(in: "Hé Claude regarde ça"), "regarde ça")
+        XCTAssertEqual(WakeWord.question(in: "Il fait beau. Claude, qui es-tu ?"), "qui es-tu ?")
+        XCTAssertEqual(WakeWord.question(in: "Quelle heure est-il, Claude ?"), "Quelle heure est-il")
+        XCTAssertEqual(WakeWord.question(in: "Claude."), "")
+        XCTAssertEqual(WakeWord.question(in: "Hey Claude"), "")
+        XCTAssertNil(WakeWord.question(in: "mon ami Claude est parti"))
+        XCTAssertNil(WakeWord.question(in: "c'est dans le cloud"))
+        XCTAssertNil(WakeWord.question(in: "bonjour tout le monde"))
+    }
+
+    func testPhotoOnlyForWhatTheUserSees() {
+        for text in ["Regarde ça", "c'est quoi ça ?", "Qu'est-ce que tu vois ?", "Qu’est-ce que c’est ?", "décris la pièce", "what's this?"] {
+            XCTAssertTrue(WakeWord.wantsPhoto(text), text)
+        }
+        for text in ["quelle heure est-il ?", "raconte une blague", "ça va ?"] {
+            XCTAssertFalse(WakeWord.wantsPhoto(text), text)
+        }
+    }
+
+    func testEchoIgnoresShortAnswers() {
+        XCTAssertTrue(WakeWord.isEcho("il fait beau aujourd'hui", of: "Oui, il fait très beau aujourd'hui."))
+        XCTAssertFalse(WakeWord.isEcho("oui", of: "Oui ou non ?"))
+        XCTAssertFalse(WakeWord.isEcho("et demain à Paris", of: "Il fait beau aujourd'hui."))
+    }
+
+    @MainActor
+    func testToneIsAPlayableSound() throws {
+        XCTAssertEqual(try AVAudioPlayer(data: AudioSession.tone(880, seconds: 0.5)).duration, 0.5, accuracy: 0.01)
     }
 
     func testSpokenTextDropsMarkdown() {

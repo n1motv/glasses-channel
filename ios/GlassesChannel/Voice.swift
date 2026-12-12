@@ -19,7 +19,9 @@ enum AudioSession {
             case .listen:
                 try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
             case .speak:
-                try session.setCategory(.playback, mode: .spokenAudio, options: [])
+                // In hands-free mode the phone may be locked: iOS then refuses to interrupt
+                // other audio, but lets us lower it.
+                try session.setCategory(.playback, mode: .spokenAudio, options: background == nil ? [] : [.duckOthers])
             }
             try session.setActive(true)
         } catch {
@@ -44,7 +46,63 @@ enum AudioSession {
         }
     }
 
+    private static var background: AVAudioPlayer?
+    private static var chimePlayer: AVAudioPlayer?
+
+    /// Play silence in a loop, so iOS keeps the app running and lets it speak while locked.
+    /// Call it again at any time: it only acts if the sound stopped (a phone call, for example).
+    static func holdBackground() {
+        let session = AVAudioSession.sharedInstance()
+        guard background?.isPlaying != true, background == nil || session.category != .playAndRecord else { return }
+        do {
+            try session.setCategory(.playback, options: [.mixWithOthers])
+            try session.setActive(true)
+            let player = try AVAudioPlayer(data: tone(0, seconds: 1))
+            player.numberOfLoops = -1
+            player.play()
+            background = player
+        } catch {
+            NSLog("[GlassesChannel] background audio: \(error.localizedDescription)")
+        }
+    }
+
+    static func letGoOfBackground() {
+        background?.stop()
+        background = nil
+        release()
+    }
+
+    /// Short note in the glasses: "I heard you".
+    static func chime() {
+        chimePlayer = try? AVAudioPlayer(data: tone(880, seconds: 0.15))
+        chimePlayer?.volume = 0.5
+        chimePlayer?.play()
+    }
+
+    /// A 16-bit mono WAV of one note (0 Hz = silence).
+    static func tone(_ hertz: Double, seconds: Double) -> Data {
+        let rate = 22_050
+        let count = Int(Double(rate) * seconds)
+        var wav = Data("RIFF".utf8)
+        func append<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { wav.append(contentsOf: $0) } }
+        append(UInt32(36 + count * 2))
+        wav.append(contentsOf: "WAVEfmt ".utf8)
+        append(UInt32(16)); append(UInt16(1)); append(UInt16(1))
+        append(UInt32(rate)); append(UInt32(rate * 2)); append(UInt16(2)); append(UInt16(16))
+        wav.append(contentsOf: "data".utf8)
+        append(UInt32(count * 2))
+        for i in 0..<count {
+            let fade = min(1, Double(min(i, count - i)) / 400) // no click at either end
+            append(Int16(sin(2 * .pi * hertz * Double(i) / Double(rate)) * fade * 20_000))
+        }
+        return wav
+    }
+
     static func release() {
+        if background != nil {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+            return
+        }
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         } catch {

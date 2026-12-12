@@ -1,5 +1,6 @@
 import MWDATCamera
 import MWDATCore
+import MWDATSpeech
 import SwiftUI
 import UIKit
 
@@ -30,6 +31,7 @@ final class Glasses: ObservableObject {
     private var session: DeviceSession?
     private var camera: Camera?
     private var tokens = ListenerTokenBag()
+    private var cameraTokens = ListenerTokenBag()
     private var latestFrame: VideoFrame?
     private var latestFrameAt = Date.distantPast
     private var lastPreviewAt = Date.distantPast
@@ -127,6 +129,151 @@ final class Glasses: ObservableObject {
         }
     }
 
+    // MARK: Hands-free: the glasses transcribe what they hear, all the time
+
+    @Published private(set) var hearingState = "arrêtée"
+    /// Language the glasses transcribe in. It is set on the glasses; an app cannot choose it.
+    @Published private(set) var hearingLanguage = "—"
+    @Published private(set) var lastHeard = "—"
+    /// Every transcription: the text, and whether the sentence is finished.
+    var onHeard: ((String, Bool) -> Void)?
+    private var hearingTask: Task<Void, Never>?
+    private var speech: Speech?
+    private var speechTokens = ListenerTokenBag()
+    private var sessionChangedAt = Date.distantPast
+    private var lastWordsAt = Date.distantPast
+    private var reopenAfter = Date.distantPast
+
+    var isHearing: Bool { speech?.state == .started }
+
+    /// Asks through the Meta AI app, so only call it after a tap.
+    func allowMicrophone() async -> Bool {
+        guard available else { return false }
+        do {
+            if try await Wearables.shared.checkPermissionStatus(.microphone) == .granted { return true }
+            return try await Wearables.shared.requestPermission(.microphone) == .granted
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    func startHearing() {
+        guard available, hearingTask == nil else { return }
+        stopCamera()
+        reopenAfter = Date().addingTimeInterval(2)
+        hearingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.keepHearing()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    func stopHearing() {
+        hearingTask?.cancel()
+        hearingTask = nil
+        stopCamera()
+        hearingState = "arrêtée"
+    }
+
+    /// Every two seconds: move one step closer to "listening". Folding the glasses, a tap on
+    /// the temple or Meta AI can end the session or the transcription at any time.
+    private func keepHearing() {
+        AudioSession.holdBackground()
+        let now = Date()
+        guard let session else {
+            hearingState = "attend les lunettes"
+            if now > reopenAfter, registration == .registered, selector?.activeDevice != nil { startCamera() }
+            return
+        }
+        switch session.state {
+        case .started:
+            if let speech {
+                // After a pause or "Hey Meta" the glasses can stay "started" but hear nothing,
+                // so start afresh after a minute without a word.
+                if speech.state == .stopped || (now.timeIntervalSince(lastWordsAt) > 60 && camera == nil) { detachSpeech() }
+            } else if now.timeIntervalSince(sessionChangedAt) > 1.5 {
+                attachSpeech(to: session) // fails when done right after the session starts
+            }
+        case .paused:
+            detachSpeech()
+            session.resume()
+        default:
+            if now.timeIntervalSince(sessionChangedAt) > 30 { stopCamera() }
+        }
+    }
+
+    private func attachSpeech(to session: DeviceSession) {
+        do {
+            guard let speech = try session.addSpeech() else {
+                hearingState = "indisponible sur ces lunettes"
+                return
+            }
+            self.speech = speech
+            lastWordsAt = Date()
+            speech.statePublisher.listen { [weak self] state in
+                Task { @MainActor in self?.hearingState = state == .started ? "active" : state.description }
+            }.store(in: speechTokens)
+            speech.localePublisher.listen { [weak self] locale in
+                Task { @MainActor in self?.hearingLanguage = locale }
+            }.store(in: speechTokens)
+            speech.errorPublisher.listen { [weak self] error in
+                Task { @MainActor in self?.lastError = "Écoute : \(error.description)" }
+            }.store(in: speechTokens)
+            speech.transcriptionPublisher.listen { [weak self] result in
+                Task { @MainActor in self?.transcribed(result) }
+            }.store(in: speechTokens)
+            speech.start()
+        } catch {
+            hearingState = error.localizedDescription
+        }
+    }
+
+    private func transcribed(_ result: TranscriptionResult) {
+        let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return } // sent about three times a second in silence
+        lastWordsAt = Date()
+        lastHeard = text
+        onHeard?(text, result.isFinal)
+    }
+
+    private func detachSpeech() {
+        guard let speech else { return }
+        speechTokens.clear()
+        speechTokens = ListenerTokenBag()
+        speech.stop()
+        try? session?.removeSpeech()
+        self.speech = nil
+        hearingState = "redémarrage…"
+    }
+
+    /// Camera on for one photo, then off: its light and battery use should not last all day.
+    private func handsFreePhoto() async -> Data? {
+        guard session?.state == .started else { return nil }
+        if camera == nil { attachCamera() }
+        defer { detachCamera() }
+        for _ in 0..<50 where !isStreaming {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        guard isStreaming, let stream = camera?.stream else { return nil }
+        let photo = await nextPhoto(timeout: 8) { _ = stream.capturePhoto(format: .jpeg) }
+        return photo ?? snapshotJPEG()
+    }
+
+    private func detachCamera() {
+        camera?.stop()
+        camera = nil
+        cameraTokens.clear()
+        cameraTokens = ListenerTokenBag()
+        latestFrame = nil
+        preview = nil
+        isStreaming = false
+        streamState = "arrêtée"
+        photoState = .stopped
+        stillState = "arrêtée"
+    }
+
     // MARK: Camera stream
 
     func startCamera() {
@@ -158,6 +305,7 @@ final class Glasses: ObservableObject {
         do {
             let s = try Wearables.shared.createSession(deviceSelector: selector)
             session = s
+            sessionChangedAt = Date()
             s.statePublisher.listen { [weak self] state in
                 Task { @MainActor in self?.sessionChanged(state) }
             }.store(in: tokens)
@@ -174,9 +322,9 @@ final class Glasses: ObservableObject {
     func stopCamera() {
         startTask?.cancel()
         startTask = nil
-        camera?.stop()
-        session?.stop()
+        let closing = session
         cleanup()
+        closing?.stop()
     }
 
     /// Where the last question's glasses photo came from, for the diagnostics screen.
@@ -186,6 +334,11 @@ final class Glasses: ObservableObject {
     /// still from the standalone Photo capability (which may work without the glasses' Wi-Fi;
     /// Meta's docs do not say, so phase 3 finds out).
     func photoForQuestion() async -> Data? {
+        if hearingTask != nil {
+            let photo = await handsFreePhoto()
+            lastPhotoRoute = photo == nil ? "aucune (la caméra n'a pas répondu)" : "photo mains libres"
+            return photo
+        }
         if camera == nil, registration == .registered {
             // Not started yet (or stopped): start it now rather than send no photo.
             startCamera()
@@ -212,11 +365,14 @@ final class Glasses: ObservableObject {
 
     private func sessionChanged(_ state: DeviceSessionState) {
         sessionState = state.description
+        sessionChangedAt = Date()
         switch state {
         case .started:
-            if camera == nil { attachCamera() }
+            if camera == nil, hearingTask == nil { attachCamera() }
         case .stopped:
             cleanup()
+            // Reopening at once after folding or "Hey Meta" only gets the session ended again.
+            reopenAfter = Date().addingTimeInterval(15)
         default:
             break
         }
@@ -225,7 +381,8 @@ final class Glasses: ObservableObject {
     private func attachCamera() {
         guard let s = session else { return }
         do {
-            let config = StreamConfiguration(videoCodec: .raw, resolution: .high, frameRate: 15)
+            // Raw frames stop when the phone is locked; HEVC does not.
+            let config = StreamConfiguration(videoCodec: hearingTask == nil ? .raw : .hvc1, resolution: .high, frameRate: 15)
             guard let cam = try s.addCamera(config: config) else {
                 lastError = "La session des lunettes n'est pas prête pour la caméra."
                 return
@@ -234,27 +391,30 @@ final class Glasses: ObservableObject {
             let stream = cam.stream
             stream.statePublisher.listen { [weak self] state in
                 Task { @MainActor in self?.streamChanged(state) }
-            }.store(in: tokens)
+            }.store(in: cameraTokens)
             stream.videoFramePublisher.listen { [weak self] frame in
                 Task { @MainActor in self?.received(frame) }
-            }.store(in: tokens)
+            }.store(in: cameraTokens)
+            stream.photoDataPublisher.listen { [weak self] photo in
+                Task { @MainActor in self?.finishStill(PhoneCamera.shrink(photo.data)) }
+            }.store(in: cameraTokens)
             stream.errorPublisher.listen { [weak self] error in
                 Task { @MainActor in self?.streamFailed(error) }
-            }.store(in: tokens)
+            }.store(in: cameraTokens)
 
             let photo = cam.photo
             photo.statePublisher.listen { [weak self] state in
                 Task { @MainActor in self?.photoChanged(state) }
-            }.store(in: tokens)
+            }.store(in: cameraTokens)
             photo.photoDataPublisher.listen { [weak self] capture in
                 Task { @MainActor in self?.finishStill(PhoneCamera.shrink(capture.imageData)) }
-            }.store(in: tokens)
+            }.store(in: cameraTokens)
             photo.errorPublisher.listen { [weak self] error in
                 Task { @MainActor in
                     self?.lastError = "Photo des lunettes : \(error.description)"
                     self?.finishStill(nil)
                 }
-            }.store(in: tokens)
+            }.store(in: cameraTokens)
 
             stream.start()
         } catch {
@@ -299,10 +459,14 @@ final class Glasses: ObservableObject {
                 return nil
             }
         }
+        return await nextPhoto(timeout: timeout) { photo.capturePhoto(resolution: .medium, quality: .medium) }
+    }
+
+    private func nextPhoto(timeout: TimeInterval, capture: () -> Void) async -> Data? {
         finishStill(nil) // never leave an older waiter hanging
         return await withCheckedContinuation { continuation in
             photoWaiter = continuation
-            photo.capturePhoto(resolution: .medium, quality: .medium)
+            capture()
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
                 Task { @MainActor in self?.finishStill(nil) }
             }
@@ -339,16 +503,11 @@ final class Glasses: ObservableObject {
 
     private func cleanup() {
         finishStill(nil)
-        photoState = .stopped
-        stillState = "arrêtée"
+        detachSpeech()
+        detachCamera()
         tokens.clear()
         tokens = ListenerTokenBag()
-        camera = nil
         session = nil
-        latestFrame = nil
-        preview = nil
-        isStreaming = false
-        streamState = "arrêtée"
         sessionState = "arrêtée"
     }
 }

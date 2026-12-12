@@ -11,6 +11,8 @@ final class Settings: ObservableObject {
     @Published var token: String { didSet { Keychain.write(token, account: "token") } }
     @Published var sendPhoto: Bool { didSet { defaults.set(sendPhoto, forKey: "sendPhoto") } }
     @Published var continuousListening: Bool { didSet { defaults.set(continuousListening, forKey: "continuousListening") } }
+    /// Listen through the glasses all the time and answer to "Claude, …".
+    @Published var handsFree: Bool { didSet { defaults.set(handsFree, forKey: "handsFree") } }
     @Published var language: String { didSet { defaults.set(language, forKey: "language") } }
     /// An AVSpeechSynthesisVoice identifier; empty = the best voice installed for `language`.
     @Published var voiceID: String { didSet { defaults.set(voiceID, forKey: "voiceID") } }
@@ -33,6 +35,7 @@ final class Settings: ObservableObject {
         token = Keychain.read(account: "token") ?? ""
         sendPhoto = defaults.object(forKey: "sendPhoto") as? Bool ?? true
         continuousListening = defaults.bool(forKey: "continuousListening")
+        handsFree = defaults.bool(forKey: "handsFree")
         language = defaults.string(forKey: "language") ?? "fr-CA"
         voiceID = defaults.string(forKey: "voiceID") ?? ""
         source = PhotoSource(rawValue: defaults.string(forKey: "source") ?? "") ?? .glasses

@@ -22,6 +22,8 @@ targets:
         product: MWDATCore
       - package: MWDAT
         product: MWDATCamera
+      - package: MWDAT
+        product: MWDATSpeech
     scheme:
       testTargets:
         - GlassesChannelTests

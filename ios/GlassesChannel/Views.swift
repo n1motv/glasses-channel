@@ -48,9 +48,9 @@ private struct StatusBar: View {
             Label(assistant.channel.status.label, systemImage: "desktopcomputer")
                 .foregroundStyle(assistant.channel.status == .connected ? Color.green : Color.orange)
             Spacer()
-            Label(assistant.glasses.isStreaming ? "Lunettes en direct" : assistant.glasses.registrationLabel,
+            Label(assistant.glasses.isHearing ? "Dis « Claude »" : assistant.glasses.isStreaming ? "Lunettes en direct" : assistant.glasses.registrationLabel,
                   systemImage: "eyeglasses")
-                .foregroundStyle(assistant.glasses.isStreaming ? Color.green : Color.secondary)
+                .foregroundStyle(assistant.glasses.isHearing || assistant.glasses.isStreaming ? Color.green : Color.secondary)
         }
         .font(.footnote)
         .lineLimit(1)
@@ -220,7 +220,11 @@ struct SettingsView: View {
                         if !glasses.cameraGranted {
                             Button("Autoriser la caméra (ouvre Meta AI)") { glasses.requestCameraPermission() }
                         }
-                        Button("Démarrer la caméra des lunettes") { glasses.startCamera() }
+                        Toggle("Répondre à « Claude » (mains libres)", isOn: $settings.handsFree)
+                            .onChange(of: settings.handsFree) { _, _ in assistant.applyHandsFree() }
+                        if !settings.handsFree {
+                            Button("Démarrer la caméra des lunettes") { glasses.startCamera() }
+                        }
                         Button("Délier les lunettes", role: .destructive) { glasses.unregister() }
                     }
                 }
@@ -253,6 +257,9 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("Session", value: glasses.sessionState)
+                    LabeledContent("Écoute", value: glasses.hearingState)
+                    LabeledContent("Langue des lunettes", value: glasses.hearingLanguage)
+                    LabeledContent("Entendu", value: glasses.lastHeard)
                     LabeledContent("Vidéo", value: glasses.streamState)
                     LabeledContent("Wi-Fi des lunettes", value: glasses.wifiVideoUnavailable ? "indisponible" : "pas de problème vu")
                     LabeledContent("Photo seule", value: glasses.stillState)
