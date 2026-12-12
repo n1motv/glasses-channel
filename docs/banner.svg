@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" role="img" aria-labelledby="t">
+  <title id="t">Glasses Channel: say "Claude" instead of "Hey Meta"</title>
+  <rect width="1280" height="400" rx="20" fill="#141413"/>
+  <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="72" y="172" font-size="68" font-weight="700" fill="#faf9f5" letter-spacing="-1.5">Glasses Channel</text>
+    <text x="74" y="230" font-size="29" fill="#b8b6ab">Claude in your Ray-Ban Meta, hands-free.</text>
+    <text x="74" y="296" font-size="25" fill="#e08a67">“Claude, regarde, c’est quoi ?”</text>
+  </g>
+  <g fill="none" stroke="#faf9f5" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M748 150 h150 q16 0 14 18 l-10 62 q-6 38 -44 38 h-64 q-38 0 -46 -38 l-12 -62 q-3 -18 12 -18z"/>
+    <path d="M1150 150 h-150 q-16 0 -14 18 l10 62 q6 38 44 38 h64 q38 0 46 -38 l12 -62 q3 -18 -12 -18z"/>
+    <path d="M912 172 q37 -20 74 0"/>
+    <path d="M738 160 l-22 -12"/>
+    <path d="M1160 160 l22 -12"/>
+  </g>
+  <circle cx="765" cy="171" r="7" fill="#e08a67"/>
+  <g stroke="#e08a67" stroke-width="8" stroke-linecap="round">
+    <path d="M793 209v0M811 199v20M829 187v44M847 199v20M865 209v0"/>
+    <path d="M1033 209v0M1051 199v20M1069 187v44M1087 199v20M1105 209v0"/>
+  </g>
+</svg>

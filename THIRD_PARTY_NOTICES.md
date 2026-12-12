@@ -44,3 +44,4 @@ The hands-free mode (wake word matching, echo filter, restarting the glasses' sp
 recognition) was written after studying
 [codyfisher/Claude-Meta-iOS](https://github.com/codyfisher/Claude-Meta-iOS), MIT License,
 Copyright (c) 2026 Cody Fisher, Copyright (c) 2026 martucc and Claude Glasses contributors.
+The MIT permission notice and disclaimer reproduced above apply to it in the same terms.

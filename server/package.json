@@ -6,14 +6,14 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=22.6"
   },
   "scripts": {
     "start": "node --experimental-strip-types src/main.ts",
     "pair": "node --experimental-strip-types src/cli.ts pair",
     "fake-phone": "node --experimental-strip-types scripts/fake-phone.ts",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --experimental-strip-types --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {

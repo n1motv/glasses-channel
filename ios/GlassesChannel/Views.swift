@@ -221,22 +221,22 @@ struct SettingsView: View {
                 }
 
                 if settings.brain == .computer {
-                Section {
-                    TextField("wss://ton-pc.ton-reseau.ts.net/ws", text: $settings.serverURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    SecureField("Jeton", text: $settings.token)
-                    HStack {
-                        Text(channel.status.label).font(.footnote).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Se connecter") { assistant.connect() }.disabled(!settings.isComplete)
+                    Section {
+                        TextField("wss://ton-pc.ton-reseau.ts.net/ws", text: $settings.serverURL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                        SecureField("Jeton", text: $settings.token)
+                        HStack {
+                            Text(channel.status.label).font(.footnote).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Se connecter") { assistant.connect() }.disabled(!settings.isComplete)
+                        }
+                    } header: {
+                        Text("Ordinateur")
+                    } footer: {
+                        Text("Sur le PC : `npm run pair` dans le dossier server affiche un code QR. Scanne-le avec l'appareil photo de l'iPhone : l'appli remplit ces deux champs. Tailscale doit être connecté sur ce téléphone.")
                     }
-                } header: {
-                    Text("Ordinateur")
-                } footer: {
-                    Text("Sur le PC : `npm run pair` dans le dossier server affiche un code QR. Scanne-le avec l'appareil photo de l'iPhone : l'appli remplit ces deux champs. Tailscale doit être connecté sur ce téléphone.")
-                }
                 }
 
                 Section("Lunettes") {
@@ -313,7 +313,7 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("Version", value: Settings.buildDescription)
-                    Link("Code source", destination: URL(string: "https://github.com/AMoncade/glasses-channel")!)
+                    Link("Code source", destination: URL(string: "https://github.com/n1motv/glasses-channel")!)
                 }
             }
             .navigationTitle("Réglages")

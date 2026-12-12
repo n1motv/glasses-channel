@@ -39,7 +39,7 @@ before(async () => {
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [MAIN],
+      args: ['--experimental-strip-types', MAIN],
       env: { ...process.env, GLASSES_CHANNEL_HOME: home } as Record<string, string>,
       stderr: 'ignore',
     }),
