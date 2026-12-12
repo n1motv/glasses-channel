@@ -34,7 +34,7 @@ struct ContentView: View {
                              glasses: assistant.glasses, channel: assistant.channel)
             }
             .onAppear {
-                if !assistant.settings.isComplete { showSettings = true }
+                if !assistant.settings.isReady { showSettings = true }
             }
         }
     }
@@ -45,10 +45,15 @@ private struct StatusBar: View {
 
     var body: some View {
         HStack {
-            Label(assistant.channel.status.label, systemImage: "desktopcomputer")
-                .foregroundStyle(assistant.channel.status == .connected ? Color.green : Color.orange)
+            if assistant.settings.brain == .api {
+                Label(assistant.settings.isReady ? "Clé API" : "Clé API manquante", systemImage: "cloud")
+                    .foregroundStyle(assistant.settings.isReady ? Color.green : Color.orange)
+            } else {
+                Label(assistant.channel.status.label, systemImage: "desktopcomputer")
+                    .foregroundStyle(assistant.channel.status == .connected ? Color.green : Color.orange)
+            }
             Spacer()
-            Label(assistant.glasses.isHearing ? "Dis « Claude »" : assistant.glasses.isStreaming ? "Lunettes en direct" : assistant.glasses.registrationLabel,
+            Label(assistant.glasses.isHearing ? "Dis « Claude »" : assistant.glasses.isStandby ? "Claude en veille" : assistant.glasses.isStreaming ? "Lunettes en direct" : assistant.glasses.registrationLabel,
                   systemImage: "eyeglasses")
                 .foregroundStyle(assistant.glasses.isHearing || assistant.glasses.isStreaming ? Color.green : Color.secondary)
         }
@@ -194,6 +199,29 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    Picker("Claude répond avec", selection: $settings.brain) {
+                        ForEach(Brain.allCases) { Text($0.label).tag($0) }
+                    }
+                    .onChange(of: settings.brain) { _, _ in assistant.connect() }
+                    if settings.brain == .api {
+                        SecureField("Clé API (sk-ant-…)", text: $settings.apiKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Picker("Modèle", selection: $settings.model) {
+                            ForEach(ClaudeAPI.Model.allCases) { Text($0.label).tag($0) }
+                        }
+                        Link("Créer une clé", destination: URL(string: "https://platform.claude.com/settings/keys")!)
+                    }
+                } header: {
+                    Text("Claude")
+                } footer: {
+                    if settings.brain == .api {
+                        Text("Chaque question est payée avec le crédit de la clé, à part de l'abonnement. La clé reste dans le trousseau de cet iPhone et n'est envoyée qu'à Anthropic.")
+                    }
+                }
+
+                if settings.brain == .computer {
+                Section {
                     TextField("wss://ton-pc.ton-reseau.ts.net/ws", text: $settings.serverURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -209,6 +237,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Sur le PC : `npm run pair` dans le dossier server affiche un code QR. Scanne-le avec l'appareil photo de l'iPhone : l'appli remplit ces deux champs. Tailscale doit être connecté sur ce téléphone.")
                 }
+                }
 
                 Section("Lunettes") {
                     LabeledContent("État", value: glasses.registrationLabel)
@@ -222,7 +251,12 @@ struct SettingsView: View {
                         }
                         Toggle("Répondre à « Claude » (mains libres)", isOn: $settings.handsFree)
                             .onChange(of: settings.handsFree) { _, _ in assistant.applyHandsFree() }
-                        if !settings.handsFree {
+                        if settings.handsFree {
+                            Picker("Veille sans question", selection: $settings.standbyMinutes) {
+                                ForEach([5, 15, 30, 60], id: \.self) { Text("\($0) min").tag($0) }
+                                Text("Jamais").tag(0)
+                            }
+                        } else {
                             Button("Démarrer la caméra des lunettes") { glasses.startCamera() }
                         }
                         Button("Délier les lunettes", role: .destructive) { glasses.unregister() }
@@ -258,6 +292,8 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("Session", value: glasses.sessionState)
                     LabeledContent("Écoute", value: glasses.hearingState)
+                    LabeledContent("Batterie des lunettes", value: glasses.battery)
+                    LabeledContent("Son de maintien", value: AudioSession.needsSilence ? "oui" : "non")
                     LabeledContent("Langue des lunettes", value: glasses.hearingLanguage)
                     LabeledContent("Entendu", value: glasses.lastHeard)
                     LabeledContent("Vidéo", value: glasses.streamState)

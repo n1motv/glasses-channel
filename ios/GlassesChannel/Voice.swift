@@ -1,5 +1,6 @@
 import AVFoundation
 import Speech
+import UIKit
 
 /// Audio through the glasses when they are connected over Bluetooth.
 ///
@@ -18,12 +19,10 @@ enum AudioSession {
             switch use {
             case .listen:
                 try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
+                try session.setActive(true)
             case .speak:
-                // In hands-free mode the phone may be locked: iOS then refuses to interrupt
-                // other audio, but lets us lower it.
-                try session.setCategory(.playback, mode: .spokenAudio, options: background == nil ? [] : [.duckOthers])
+                try startPlayback()
             }
-            try session.setActive(true)
         } catch {
             NSLog("[GlassesChannel] audio \(use): \(error.localizedDescription)")
             return
@@ -48,12 +47,17 @@ enum AudioSession {
 
     private static var background: AVAudioPlayer?
     private static var chimePlayer: AVAudioPlayer?
+    private static let silenceKey = "needsBackgroundSilence"
 
-    /// Play silence in a loop, so iOS keeps the app running and lets it speak while locked.
-    /// Call it again at any time: it only acts if the sound stopped (a phone call, for example).
+    /// Whether iOS once refused to let the app speak while locked. Silence is then played in a
+    /// loop to keep the right to, which costs the glasses' battery: so only when needed.
+    static var needsSilence: Bool { UserDefaults.standard.bool(forKey: silenceKey) }
+
+    /// Safe to call at any time: it only acts if the silence is needed and not playing.
     static func holdBackground() {
         let session = AVAudioSession.sharedInstance()
-        guard background?.isPlaying != true, background == nil || session.category != .playAndRecord else { return }
+        guard needsSilence, background?.isPlaying != true,
+              background == nil || session.category != .playAndRecord else { return }
         do {
             try session.setCategory(.playback, options: [.mixWithOthers])
             try session.setActive(true)
@@ -66,23 +70,41 @@ enum AudioSession {
         }
     }
 
+    /// Locked or behind another app, iOS refuses to interrupt other audio but lets us lower it.
+    private static func startPlayback() throws {
+        let inBackground = UIApplication.shared.applicationState == .background
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .spokenAudio, options: inBackground ? [.duckOthers] : [])
+            try session.setActive(true)
+        } catch {
+            if inBackground { UserDefaults.standard.set(true, forKey: silenceKey) }
+            throw error
+        }
+    }
+
     static func letGoOfBackground() {
+        guard background != nil else { return }
         background?.stop()
         background = nil
         release()
     }
 
-    /// Short note in the glasses: "I heard you".
-    static func chime() {
-        chimePlayer = try? AVAudioPlayer(data: tone(880, seconds: 0.15))
+    /// Short note in the glasses: high for "I heard you", low for "I stop listening".
+    static func chime(_ hertz: Double = 880) {
+        try? startPlayback()
+        // The glasses cut the first instant of a sound while their link wakes up.
+        chimePlayer = try? AVAudioPlayer(data: tone(hertz, seconds: 0.15, after: 0.4))
         chimePlayer?.volume = 0.5
         chimePlayer?.play()
     }
 
     /// A 16-bit mono WAV of one note (0 Hz = silence).
-    static func tone(_ hertz: Double, seconds: Double) -> Data {
+    static func tone(_ hertz: Double, seconds: Double, after silence: Double = 0) -> Data {
         let rate = 22_050
-        let count = Int(Double(rate) * seconds)
+        let quiet = Int(Double(rate) * silence)
+        let note = Int(Double(rate) * seconds)
+        let count = quiet + note
         var wav = Data("RIFF".utf8)
         func append<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { wav.append(contentsOf: $0) } }
         append(UInt32(36 + count * 2))
@@ -91,8 +113,9 @@ enum AudioSession {
         append(UInt32(rate)); append(UInt32(rate * 2)); append(UInt16(2)); append(UInt16(16))
         wav.append(contentsOf: "data".utf8)
         append(UInt32(count * 2))
-        for i in 0..<count {
-            let fade = min(1, Double(min(i, count - i)) / 400) // no click at either end
+        wav.append(Data(count: quiet * 2))
+        for i in 0..<note {
+            let fade = min(1, Double(min(i, note - i)) / 400) // no click at either end
             append(Int16(sin(2 * .pi * hertz * Double(i) / Double(rate)) * fade * 20_000))
         }
         return wav

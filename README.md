@@ -10,6 +10,9 @@ session has.
 Glasses ──(Meta DAT: glasses Wi-Fi + Bluetooth)──► iPhone app ──(Tailscale, HTTPS/WebSocket)──► PC: channel server ──(MCP channel)──► Claude Code
 ```
 
+It can also run **without a computer**: with your own Anthropic API key, the app talks to Claude
+directly (see [Without a computer](#without-a-computer-api-key)).
+
 **Status:** work in progress. See [docs/PLAN.md](docs/PLAN.md) (in French) for the plan and
 what is done.
 
@@ -72,10 +75,29 @@ the phone too; whichever answer comes first, phone or terminal, wins.
 4. In the app's settings, enter the server URL and token printed by `npm run pair`, then
    link the glasses (opens Meta AI) and allow the camera.
 
-**Free Apple ID:** it cannot get the Hotspot capability the glasses' Wi-Fi video needs, so
-the video stream is expected to fail. The app then tries Meta's standalone photo capture
-(untested without Wi-Fi), and the phone camera remains available. The Diagnostic section in
-Settings shows which path worked.
+**Free Apple ID:** it cannot get the Hotspot capability the glasses' Wi-Fi video needs, so the
+app declares the External Accessory protocol and the video comes over Bluetooth Classic
+instead. The Diagnostic section in Settings shows the state of each link.
+
+## Hands-free: "Claude, ..."
+
+Turn on **Répondre à « Claude »** in the app's settings. The glasses then transcribe what they
+hear, and a sentence addressed to Claude is sent without touching the phone.
+
+- The glasses choose the transcription language: set it in the Meta AI app.
+- The camera starts only for questions about what you see ("Claude, regarde, ...").
+- "Hey Meta" does not respond while the glasses listen for Claude.
+- Listening all the time drains the glasses. It stops when you take them off, and goes to
+  standby after 15 minutes without a question (adjustable). To start again: put the glasses
+  back on, open the app, or run the **Réveiller Claude** shortcut. Diagnostic shows the
+  battery used per hour.
+
+## Without a computer (API key)
+
+Settings → **Claude répond avec** → **Clé API**, then paste a key created in the
+[Claude Console](https://platform.claude.com/settings/keys). Questions are billed to that key,
+separately from a Claude subscription. The key is kept in the iPhone's Keychain and sent only
+to Anthropic. Claude can search the web, but has no access to your computer.
 
 ## Development
 

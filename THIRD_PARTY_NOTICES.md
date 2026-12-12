@@ -37,3 +37,10 @@ The iOS app depends on [meta/meta-wearables-dat-ios](https://github.com/meta/met
 through Swift Package Manager. It is not copied into this repository. Using it means
 agreeing to the [Meta Wearables Developer Terms](https://wearables.developer.meta.com/terms)
 and the [Acceptable Use Policy](https://wearables.developer.meta.com/acceptable-use-policy).
+
+## Claude Glasses for iOS
+
+The hands-free mode (wake word matching, echo filter, restarting the glasses' speech
+recognition) was written after studying
+[codyfisher/Claude-Meta-iOS](https://github.com/codyfisher/Claude-Meta-iOS), MIT License,
+Copyright (c) 2026 Cody Fisher, Copyright (c) 2026 martucc and Claude Glasses contributors.

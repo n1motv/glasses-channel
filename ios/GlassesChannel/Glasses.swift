@@ -144,6 +144,39 @@ final class Glasses: ObservableObject {
     private var lastWordsAt = Date.distantPast
     private var reopenAfter = Date.distantPast
 
+    /// Not listening, to save the glasses' battery, until `wake()`.
+    @Published private(set) var isStandby = false
+    @Published private(set) var battery = "—"
+    var standbyMinutes = 0
+    var onStandby: (() -> Void)?
+    private var lastUsedAt = Date()
+    private var takenOff = false
+    private var batteryStart: (at: Date, level: Int)?
+
+    /// The user wants Claude: listen again, or stay awake longer.
+    func wake() {
+        lastUsedAt = Date()
+        guard isStandby else { return }
+        isStandby = false
+        if hearingTask != nil { keepHearing() }
+    }
+
+    /// Off the nose or folded: nobody to listen to.
+    private func isTakenOff(_ device: Device?) -> Bool {
+        guard let device else { return false }
+        return device.donState == .doffed || device.hingeState == .closed
+    }
+
+    /// The level, and how fast it drops since listening started or the last charge.
+    private func measureBattery(_ device: Device?) {
+        guard let device, let level = device.batteryLevel else { return }
+        if batteryStart == nil || level > batteryStart!.level { batteryStart = (Date(), level) }
+        let start = batteryStart!
+        let hours = Date().timeIntervalSince(start.at) / 3600
+        let text = hours < 0.15 ? "\(level) %" : "\(level) % (\(Int((Double(start.level - level) / hours).rounded())) % par heure)"
+        if battery != text { battery = text }
+    }
+
     var isHearing: Bool { speech?.state == .started }
 
     /// Asks through the Meta AI app, so only call it after a tap.
@@ -161,6 +194,9 @@ final class Glasses: ObservableObject {
     func startHearing() {
         guard available, hearingTask == nil else { return }
         stopCamera()
+        isStandby = false
+        lastUsedAt = Date()
+        batteryStart = nil
         reopenAfter = Date().addingTimeInterval(2)
         hearingTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -180,8 +216,28 @@ final class Glasses: ObservableObject {
     /// Every two seconds: move one step closer to "listening". Folding the glasses, a tap on
     /// the temple or Meta AI can end the session or the transcription at any time.
     private func keepHearing() {
-        AudioSession.holdBackground()
         let now = Date()
+        let device = selector?.activeDevice.flatMap { Wearables.shared.deviceForIdentifier($0) }
+        measureBattery(device)
+        if isTakenOff(device) {
+            rest("lunettes retirées")
+            takenOff = true
+            return
+        }
+        if takenOff {
+            takenOff = false
+            wake()
+        }
+        if !isStandby, standbyMinutes > 0, now.timeIntervalSince(lastUsedAt) > Double(standbyMinutes) * 60 {
+            isStandby = true
+            rest("en veille")
+            onStandby?()
+        }
+        if isStandby {
+            rest("en veille")
+            return
+        }
+        AudioSession.holdBackground()
         guard let session else {
             hearingState = "attend les lunettes"
             if now > reopenAfter, registration == .registered, selector?.activeDevice != nil { startCamera() }
@@ -202,6 +258,13 @@ final class Glasses: ObservableObject {
         default:
             if now.timeIntervalSince(sessionChangedAt) > 30 { stopCamera() }
         }
+    }
+
+    /// Close everything that uses the glasses' battery.
+    private func rest(_ state: String) {
+        if session != nil { stopCamera() }
+        AudioSession.letGoOfBackground()
+        if hearingState != state { hearingState = state }
     }
 
     private func attachSpeech(to session: DeviceSession) {
@@ -250,6 +313,10 @@ final class Glasses: ObservableObject {
 
     /// Camera on for one photo, then off: its light and battery use should not last all day.
     private func handsFreePhoto() async -> Data? {
+        wake()
+        for _ in 0..<30 where session?.state != .started {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
         guard session?.state == .started else { return nil }
         if camera == nil { attachCamera() }
         defer { detachCamera() }
@@ -381,8 +448,11 @@ final class Glasses: ObservableObject {
     private func attachCamera() {
         guard let s = session else { return }
         do {
-            // Raw frames stop when the phone is locked; HEVC does not.
-            let config = StreamConfiguration(videoCodec: hearingTask == nil ? .raw : .hvc1, resolution: .high, frameRate: 15)
+            // Hands-free only needs the stream to take one photo, so keep it light. Raw frames
+            // stop when the phone is locked; HEVC does not.
+            let config = hearingTask == nil
+                ? StreamConfiguration(videoCodec: .raw, resolution: .high, frameRate: 15)
+                : StreamConfiguration(videoCodec: .hvc1, resolution: .medium, frameRate: 7)
             guard let cam = try s.addCamera(config: config) else {
                 lastError = "La session des lunettes n'est pas prête pour la caméra."
                 return

@@ -9,10 +9,15 @@ final class Settings: ObservableObject {
 
     @Published var serverURL: String { didSet { defaults.set(serverURL, forKey: "serverURL") } }
     @Published var token: String { didSet { Keychain.write(token, account: "token") } }
+    @Published var brain: Brain { didSet { defaults.set(brain.rawValue, forKey: "brain") } }
+    @Published var apiKey: String { didSet { Keychain.write(apiKey, account: "anthropic-api-key") } }
+    @Published var model: ClaudeAPI.Model { didSet { defaults.set(model.rawValue, forKey: "model") } }
     @Published var sendPhoto: Bool { didSet { defaults.set(sendPhoto, forKey: "sendPhoto") } }
     @Published var continuousListening: Bool { didSet { defaults.set(continuousListening, forKey: "continuousListening") } }
     /// Listen through the glasses all the time and answer to "Claude, …".
     @Published var handsFree: Bool { didSet { defaults.set(handsFree, forKey: "handsFree") } }
+    /// Minutes without a question before the glasses stop listening, to save their battery. 0 = never.
+    @Published var standbyMinutes: Int { didSet { defaults.set(standbyMinutes, forKey: "standbyMinutes") } }
     @Published var language: String { didSet { defaults.set(language, forKey: "language") } }
     /// An AVSpeechSynthesisVoice identifier; empty = the best voice installed for `language`.
     @Published var voiceID: String { didSet { defaults.set(voiceID, forKey: "voiceID") } }
@@ -33,6 +38,10 @@ final class Settings: ObservableObject {
     init() {
         serverURL = defaults.string(forKey: "serverURL") ?? ""
         token = Keychain.read(account: "token") ?? ""
+        brain = Brain(rawValue: defaults.string(forKey: "brain") ?? "") ?? .computer
+        apiKey = Keychain.read(account: "anthropic-api-key") ?? ""
+        model = ClaudeAPI.Model(rawValue: defaults.string(forKey: "model") ?? "") ?? .haiku
+        standbyMinutes = defaults.object(forKey: "standbyMinutes") as? Int ?? 15
         sendPhoto = defaults.object(forKey: "sendPhoto") as? Bool ?? true
         continuousListening = defaults.bool(forKey: "continuousListening")
         handsFree = defaults.bool(forKey: "handsFree")
@@ -54,12 +63,26 @@ final class Settings: ObservableObject {
 
     var isComplete: Bool { url != nil && !token.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    /// Claude can be asked something.
+    var isReady: Bool {
+        switch brain {
+        case .computer: return isComplete
+        case .api: return !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
     static var buildDescription: String {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
         let sha = info["GlassesGitSHA"] as? String ?? "?"
         return "\(version) (\(sha))"
     }
+}
+
+enum Brain: String, CaseIterable, Identifiable {
+    case computer, api
+    var id: String { rawValue }
+    var label: String { self == .computer ? "Mon ordinateur" : "Clé API (sans ordinateur)" }
 }
 
 enum PhotoSource: String, CaseIterable, Identifiable {

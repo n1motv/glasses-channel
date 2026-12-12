@@ -28,6 +28,7 @@ final class Assistant: ObservableObject {
 
     let settings: Settings
     let channel: ChannelClient
+    private let claude = ClaudeAPI()
     let glasses: Glasses
     private let phoneCamera: PhoneCamera
     private let listener: SpeechListener
@@ -82,6 +83,11 @@ final class Assistant: ObservableObject {
         channel.onMessage = { [weak self] message in self?.handle(message) }
         listener.onPartial = { [weak self] text in self?.partial = text }
         glasses.onHeard = { [weak self] text, finished in self?.heardByGlasses(text, finished: finished) }
+        glasses.onStandby = { [weak self] in
+            AudioSession.chime(440)
+            self?.audioFollowsPhase()
+        }
+        settings.$standbyMinutes.sink { [weak self] in self?.glasses.standbyMinutes = $0 }.store(in: &bag)
         connect()
         applySource()
         if settings.handsFree { glasses.startHearing() }
@@ -139,7 +145,7 @@ final class Assistant: ObservableObject {
     // MARK: Connection
 
     func connect() {
-        guard let url = settings.url, settings.isComplete else {
+        guard settings.brain == .computer, let url = settings.url, settings.isComplete else {
             channel.disconnect()
             return
         }
@@ -153,12 +159,14 @@ final class Assistant: ObservableObject {
         }
         settings.serverURL = result.serverURL
         settings.token = result.token
+        settings.brain = .computer
         connect()
         banner = "Jumelé avec l'ordinateur."
     }
 
     func becameActive() {
         channel.nudge()
+        glasses.wake()
     }
 
     /// Start whichever camera the settings ask for, stop the other.
@@ -224,6 +232,7 @@ final class Assistant: ObservableObject {
 
     private func heard(_ text: String) {
         turnTimeout?.cancel()
+        if !text.isEmpty { glasses.wake() }
         partial = ""
         phase = .idle
         if let request = pendingPermission {
@@ -254,11 +263,29 @@ final class Assistant: ObservableObject {
         lines.append(Line(fromClaude: false, text: photo == nil ? text : "\(text) 📷"))
         _ = await connectedSoon()
         do {
-            try await channel.send(OutgoingAsk(id: id, text: text, image: photo?.base64EncodedString(), device: device))
+            try await send(id: id, text: text, photo: photo, device: device)
             phase = .waiting
         } catch {
             phase = .idle
             say("Je ne suis pas connecté à ton ordinateur.")
+        }
+    }
+
+    /// To the computer, or straight to Claude. Either way the answer comes back through `handle`.
+    private func send(id: String, text: String, photo: Data?, device: String) async throws {
+        guard settings.brain == .api else {
+            return try await channel.send(OutgoingAsk(id: id, text: text, image: photo?.base64EncodedString(), device: device))
+        }
+        Task {
+            let answer: String
+            do {
+                answer = try await claude.ask(text, photo: photo, key: settings.apiKey, model: settings.model)
+            } catch let error as ClaudeAPI.Failure {
+                answer = error.localizedDescription
+            } catch {
+                answer = "Je n'arrive pas à joindre Claude. Vérifie ta connexion Internet."
+            }
+            handle(ServerMessage(type: "reply", text: answer, reply_to: id))
         }
     }
 
@@ -390,7 +417,8 @@ final class Assistant: ObservableObject {
     func askFromSiri(_ question: String) async -> String {
         let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return "Je n'ai pas entendu de question." }
-        guard settings.isComplete else { return "L'appli n'est pas encore jumelée avec ton ordinateur." }
+        guard settings.isReady else { return "Termine d'abord les réglages de l'appli." }
+        glasses.wake()
         guard await connectedSoon() else {
             return "Je n'arrive pas à joindre ton ordinateur. Vérifie que Claude Code est ouvert avec le channel."
         }
@@ -404,7 +432,7 @@ final class Assistant: ObservableObject {
         lastPhoto = photo.flatMap { UIImage(data: $0) }
         lines.append(Line(fromClaude: false, text: photo == nil ? text : "\(text) 📷"))
         do {
-            try await channel.send(OutgoingAsk(id: id, text: text, image: photo?.base64EncodedString(), device: "glasses"))
+            try await send(id: id, text: text, photo: photo, device: "glasses")
         } catch {
             return "Je n'ai pas pu envoyer ta question à l'ordinateur."
         }
@@ -417,11 +445,22 @@ final class Assistant: ObservableObject {
         return reply ?? "Claude travaille encore. Sa réponse sera dans l'appli."
     }
 
+    /// "Réveiller Claude" (Siri, the Action button, a double tap on the phone's back).
+    func wakeFromSiri() async -> String {
+        guard settings.handsFree else { return "Active d'abord le mode mains libres dans l'appli." }
+        glasses.wake()
+        for _ in 0..<60 where !glasses.isHearing {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return glasses.isHearing ? "Claude t'écoute." : "Je n'arrive pas à joindre tes lunettes."
+    }
+
     private func finishSiri(_ id: String, _ text: String?) {
         siriWaiters.removeValue(forKey: id)?.resume(returning: text)
     }
 
     private func connectedSoon() async -> Bool {
+        if settings.brain == .api { return true }
         if channel.status != .connected { channel.nudge() }
         for _ in 0..<50 where channel.status != .connected {
             try? await Task.sleep(nanoseconds: 100_000_000)

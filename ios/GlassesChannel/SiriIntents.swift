@@ -19,6 +19,19 @@ struct AskClaudeIntent: AppIntent {
     }
 }
 
+/// Hands-free listening goes to sleep to save the glasses' battery; this starts it again.
+struct WakeClaudeIntent: AppIntent {
+    static let title: LocalizedStringResource = "Réveiller Claude"
+    static let description = IntentDescription("Relance l'écoute mains libres des lunettes après une mise en veille.")
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: "\(await Assistant.shared.wakeFromSiri())")
+    }
+}
+
 struct GlassesShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -29,6 +42,12 @@ struct GlassesShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Demander à Claude",
             systemImageName: "eyeglasses"
+        )
+        AppShortcut(
+            intent: WakeClaudeIntent(),
+            phrases: ["Réveille \(.applicationName)"],
+            shortTitle: "Réveiller Claude",
+            systemImageName: "ear"
         )
     }
 }

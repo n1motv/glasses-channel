@@ -44,9 +44,32 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(WakeWord.isEcho("et demain à Paris", of: "Il fait beau aujourd'hui."))
     }
 
+    func testAPIRequestCarriesTheConversationAndThePhoto() throws {
+        let body = ClaudeAPI.body(question: "Regarde, c'est quoi ?", photo: Data([1, 2, 3]),
+                                  turns: [ClaudeAPI.Turn(question: "Salut", answer: "Bonjour.")], model: .haiku, now: Date())
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(body))
+        XCTAssertEqual(body["model"] as? String, "claude-haiku-5-5")
+        let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.compactMap { $0["role"] as? String }, ["user", "assistant", "user"])
+        let content = try XCTUnwrap(messages.last?["content"] as? [[String: Any]])
+        XCTAssertEqual(content.compactMap { $0["type"] as? String }, ["image", "text"])
+        XCTAssertEqual((content[0]["source"] as? [String: Any])?["data"] as? String, "AQID")
+    }
+
+    func testAPIAnswerIsTheTextAfterTheLastSearch() {
+        let content: [[String: Any]] = [
+            ["type": "thinking", "thinking": ""], ["type": "text", "text": "Je cherche."],
+            ["type": "server_tool_use"], ["type": "web_search_tool_result"],
+            ["type": "text", "text": "Il fait "], ["type": "text", "text": "douze degrés."],
+        ]
+        XCTAssertEqual(ClaudeAPI.answer(in: content), "Il fait douze degrés.")
+        XCTAssertEqual(ClaudeAPI.answer(in: [["type": "thinking", "thinking": ""]]), "")
+    }
+
     @MainActor
     func testToneIsAPlayableSound() throws {
         XCTAssertEqual(try AVAudioPlayer(data: AudioSession.tone(880, seconds: 0.5)).duration, 0.5, accuracy: 0.01)
+        XCTAssertEqual(try AVAudioPlayer(data: AudioSession.tone(880, seconds: 0.1, after: 0.4)).duration, 0.5, accuracy: 0.01)
     }
 
     func testSpokenTextDropsMarkdown() {
