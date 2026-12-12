@@ -32,13 +32,9 @@
 | Cost | Pay per use, with an Anthropic API key | Included in a Claude subscription |
 | Can use | Web search | Every file and tool of your session |
 
-```mermaid
-flowchart LR
-    G["Ray-Ban Meta<br>mic, camera, speakers"] <-->|Bluetooth| P["iPhone app"]
-    P <-->|API key| A["Claude API"]
-    P <-->|Tailscale| S["Channel server<br>on your computer"]
-    S <-->|MCP channel| C["Claude Code"]
-```
+<p align="center">
+  <img src="docs/how-it-works.svg" alt="The glasses talk to the iPhone app over Bluetooth. The app asks either the Claude API, with an API key, or Claude Code on your computer, through Tailscale." width="100%">
+</p>
 
 You can switch between the two at any time in the app's settings.
 

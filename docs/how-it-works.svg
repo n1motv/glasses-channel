@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" role="img" aria-labelledby="t d">
+  <title id="t">How it works</title>
+  <desc id="d">The Ray-Ban Meta glasses talk to the iPhone app over Bluetooth. The app then asks either the Claude API with an API key, or Claude Code on your computer through Tailscale.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e08a67"/></marker>
+  </defs>
+  <rect width="1280" height="400" rx="20" fill="#141413"/>
+  <g fill="#1f1e1c" stroke="#57554d" stroke-width="2">
+    <rect x="50" y="140" width="270" height="120" rx="16"/>
+    <rect x="490" y="140" width="250" height="120" rx="16"/>
+    <rect x="940" y="50" width="290" height="120" rx="16"/>
+    <rect x="940" y="230" width="290" height="120" rx="16"/>
+  </g>
+  <g fill="none" stroke="#e08a67" stroke-width="3" marker-start="url(#a)" marker-end="url(#a)">
+    <path d="M330 200H480"/>
+    <path d="M750 180C840 180 840 110 930 110"/>
+    <path d="M750 220C840 220 840 290 930 290"/>
+  </g>
+  <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">
+    <g font-size="27" font-weight="600" fill="#faf9f5">
+      <text x="185" y="195">Ray-Ban Meta</text><text x="615" y="195">iPhone app</text>
+      <text x="1085" y="105">Claude API</text><text x="1085" y="285">Claude Code</text>
+    </g>
+    <g font-size="20" fill="#b8b6ab">
+      <text x="185" y="228">mic, camera, speakers</text><text x="615" y="228">in your pocket</text>
+      <text x="1085" y="138">no computer needed</text><text x="1085" y="318">on your computer</text>
+      <text x="405" y="182">Bluetooth</text><text x="810" y="104">API key</text><text x="810" y="312">Tailscale</text>
+    </g>
+  </g>
+</svg>
