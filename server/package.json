@@ -9,9 +9,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node src/main.ts",
-    "pair": "node src/cli.ts pair",
-    "fake-phone": "node scripts/fake-phone.ts",
+    "start": "node --experimental-strip-types src/main.ts",
+    "pair": "node --experimental-strip-types src/cli.ts pair",
+    "fake-phone": "node --experimental-strip-types scripts/fake-phone.ts",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm test"

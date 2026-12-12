@@ -2,7 +2,10 @@
   "mcpServers": {
     "glasses": {
       "command": "node",
-      "args": ["server/src/main.ts"]
+      "args": [
+        "--experimental-strip-types",
+        "server/src/main.ts"
+      ]
     }
   }
 }

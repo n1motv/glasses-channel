@@ -23,6 +23,10 @@ final class Glasses: ObservableObject {
     /// False when Wearables.configure() failed; nothing else here is usable then.
     let available: Bool
 
+    /// Kept for the app's lifetime: it finds the glasses asynchronously, so a selector created
+    /// right before createSession() is always empty and fails with noEligibleDevice.
+    private var selector: AutoDeviceSelector?
+    private var startTask: Task<Void, Never>?
     private var session: DeviceSession?
     private var camera: Camera?
     private var tokens = ListenerTokenBag()
@@ -39,6 +43,7 @@ final class Glasses: ObservableObject {
         let wearables = Wearables.shared
         registration = wearables.registrationState
         deviceCount = wearables.devices.count
+        selector = AutoDeviceSelector(wearables: wearables)
         watchers.append(Task { [weak self] in
             for await state in wearables.registrationStateStream() {
                 self?.registration = state
@@ -125,10 +130,33 @@ final class Glasses: ObservableObject {
     // MARK: Camera stream
 
     func startCamera() {
-        guard available, session == nil else { return }
+        guard available, session == nil, startTask == nil, let selector else { return }
+        lastError = nil
+        startTask = Task { [weak self] in
+            for _ in 0..<50 where selector.activeDevice == nil && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.startTask = nil
+            guard selector.activeDevice != nil else {
+                self.lastError = "Lunettes pas prêtes : \(self.deviceDetails)"
+                return
+            }
+            self.startSession(with: selector)
+        }
+    }
+
+    /// Link and firmware state of each known pair, to explain why none can be used.
+    private var deviceDetails: String {
+        let wearables = Wearables.shared
+        let details = wearables.devices.compactMap { wearables.deviceForIdentifier($0) }
+            .map { "\($0.nameOrId()), lien \($0.linkState), version \($0.compatibility())" }
+        return details.isEmpty ? "aucune paire connue" : details.joined(separator: " ; ")
+    }
+
+    private func startSession(with selector: AutoDeviceSelector) {
         do {
-            let wearables = Wearables.shared
-            let s = try wearables.createSession(deviceSelector: AutoDeviceSelector(wearables: wearables))
+            let s = try Wearables.shared.createSession(deviceSelector: selector)
             session = s
             s.statePublisher.listen { [weak self] state in
                 Task { @MainActor in self?.sessionChanged(state) }
@@ -144,6 +172,8 @@ final class Glasses: ObservableObject {
     }
 
     func stopCamera() {
+        startTask?.cancel()
+        startTask = nil
         camera?.stop()
         session?.stop()
         cleanup()
